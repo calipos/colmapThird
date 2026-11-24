@@ -410,119 +410,125 @@ cv::Mat findAndFillFirstLevelContours(const cv::Mat& binaryImage) {
 
 	return result;
 }
-
-int test_sdf()
-{
-
-	//return test_undistortFoxImg();
-	Eigen::MatrixX3d landmarkPts = sdf::readPoint3d("../data/a/result2/pts.txt");
-	double x_strat = landmarkPts.col(0).minCoeff();
-	double y_strat = landmarkPts.col(1).minCoeff();
-	double z_strat = landmarkPts.col(2).minCoeff();
-	double x_end = landmarkPts.col(0).maxCoeff();
-	double y_end = landmarkPts.col(1).maxCoeff();
-	double z_end = landmarkPts.col(2).maxCoeff();
-
-
-	sdf::VolumeDat a(static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()*0.01), x_strat, y_strat, z_strat-0.2*(z_end- z_strat), x_end, y_end, z_end);
-	sdf::VolumeDat b(a);
-
-	std::vector<std::filesystem::path> maskPaths;
-	std::vector<std::filesystem::path> imgPaths;
-	std::vector<std::filesystem::path> jsonPaths;
-	std::vector<Eigen::Matrix4d> cameraPs;
-	for (auto const& dir_entry : std::filesystem::recursive_directory_iterator{ "../data/a/result2" })
+namespace sdf {
+	int maskCurve(const std::filesystem::path& registerDir)
 	{
-		const auto& thisFilename = dir_entry.path();
-		if (thisFilename.has_extension())
+		std::filesystem::path objPtsFile = registerDir / "pts.txt";
+		if (!std::filesystem::exists(objPtsFile))
 		{
-			const auto& ext = thisFilename.extension().string();
-			if (ext.compare(".json") == 0)
+			LOG_ERR_OUT << "not found: " << objPtsFile;
+			return -1;
+		}
+		//return test_undistortFoxImg();
+		Eigen::MatrixX3d landmarkPts = sdf::readPoint3d(objPtsFile);
+		double x_strat = landmarkPts.col(0).minCoeff();
+		double y_strat = landmarkPts.col(1).minCoeff();
+		double z_strat = landmarkPts.col(2).minCoeff();
+		double x_end = landmarkPts.col(0).maxCoeff();
+		double y_end = landmarkPts.col(1).maxCoeff();
+		double z_end = landmarkPts.col(2).maxCoeff();
+
+
+		sdf::VolumeDat a(static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max() * 0.01), x_strat, y_strat, z_strat - 0.2 * (z_end - z_strat), x_end, y_end, z_end);
+		sdf::VolumeDat b(a);
+
+		std::vector<std::filesystem::path> maskPaths;
+		std::vector<std::filesystem::path> imgPaths;
+		std::vector<std::filesystem::path> jsonPaths;
+		std::vector<Eigen::Matrix4d> cameraPs;
+		for (auto const& dir_entry : std::filesystem::recursive_directory_iterator{ registerDir })
+		{
+			const auto& thisFilename = dir_entry.path();
+			if (thisFilename.has_extension())
 			{
-				std::string stem = thisFilename.filename().stem().string();
-				auto maskPath = thisFilename.parent_path() / ("mask_" + stem + ".dat");
-				if (std::filesystem::exists(maskPath))
+				const auto& ext = thisFilename.extension().string();
+				if (ext.compare(".json") == 0)
 				{
-					cv::Mat mask = tools::loadMask(maskPath.string());
-					mask = findAndFillFirstLevelContours(mask);
-					if (!mask.empty())
+					std::string stem = thisFilename.filename().stem().string();
+					auto maskPath = thisFilename.parent_path() / ("mask_" + stem + ".dat");
+					if (std::filesystem::exists(maskPath))
 					{
-						Eigen::Matrix4d cameraMatrix, Rt;
-						bool readRet = labelme::readCmaeraFromRegisterJson(thisFilename, cameraMatrix, Rt);
-						if (!readRet)
+						cv::Mat mask = tools::loadMask(maskPath.string());
+						mask = findAndFillFirstLevelContours(mask);
+						if (!mask.empty())
 						{
-							LOG_WARN_OUT << "read fail : " << thisFilename;
-							continue;
-						}
-						std::string imgPath;
-						if (!labelme::readJsonStringElement(thisFilename, "imagePath", imgPath))
-						{
-							LOG_WARN_OUT << "not found : " << imgPath;
-							continue;
-						};
-						if (!std::filesystem::exists(imgPath))
-						{
-							LOG_WARN_OUT << "not found : " << imgPath;
-						}
-						maskPaths.emplace_back(maskPath);
-						imgPaths.emplace_back(imgPath);
-						jsonPaths.emplace_back(thisFilename);
-						Eigen::Matrix4d  p = cameraMatrix * Rt;
-						cameraPs.emplace_back(p);
-						LOG_OUT << imgPath;
-						LOG_OUT << Rt;
-						Eigen::Matrix4Xf gridInCamera = p.cast<float>() * a.grid;
-						int gridCnt = gridInCamera.cols();
+							Eigen::Matrix4d cameraMatrix, Rt;
+							bool readRet = labelme::readCmaeraFromRegisterJson(thisFilename, cameraMatrix, Rt);
+							if (!readRet)
+							{
+								LOG_WARN_OUT << "read fail : " << thisFilename;
+								continue;
+							}
+							std::string imgPath;
+							if (!labelme::readJsonStringElement(thisFilename, "imagePath", imgPath))
+							{
+								LOG_WARN_OUT << "not found : " << imgPath;
+								continue;
+							};
+							if (!std::filesystem::exists(imgPath))
+							{
+								LOG_WARN_OUT << "not found : " << imgPath;
+							}
+							maskPaths.emplace_back(maskPath);
+							imgPaths.emplace_back(imgPath);
+							jsonPaths.emplace_back(thisFilename);
+							Eigen::Matrix4d  p = cameraMatrix * Rt;
+							cameraPs.emplace_back(p);
+							LOG_OUT << imgPath;
+							LOG_OUT << Rt;
+							Eigen::Matrix4Xf gridInCamera = p.cast<float>() * a.grid;
+							int gridCnt = gridInCamera.cols();
 
-						cv::Mat mask2;
-						cv::erode(mask, mask2, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(13, 13))); 
+							cv::Mat mask2;
+							cv::erode(mask, mask2, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(13, 13)));
 
 
 
-						for (size_t i = 0; i < gridCnt; i++)
-						{
-							int u = static_cast<int>(gridInCamera(0, i) / gridInCamera(2, i));
-							int v = static_cast<int>(gridInCamera(1, i) / gridInCamera(2, i));
-							if (u >= 0 && v >= 0 && u < mask.cols && v < mask.rows)
-							{  
-								if (mask.ptr<uchar>(v)[u] > 0)
+							for (size_t i = 0; i < gridCnt; i++)
+							{
+								int u = static_cast<int>(gridInCamera(0, i) / gridInCamera(2, i));
+								int v = static_cast<int>(gridInCamera(1, i) / gridInCamera(2, i));
+								if (u >= 0 && v >= 0 && u < mask.cols && v < mask.rows)
 								{
-									a.gridCenterHitValue[i] += 1;
-								}
-								else
-								{
-									a.gridCenterHitValue[i] = 0;
-								}
-								if (mask2.ptr<uchar>(v)[u] > 0)
-								{
-									b.gridCenterHitValue[i] += 1;
-								}
-								else
-								{
-									b.gridCenterHitValue[i] = 0;
+									if (mask.ptr<uchar>(v)[u] > 0)
+									{
+										a.gridCenterHitValue[i] += 1;
+									}
+									else
+									{
+										a.gridCenterHitValue[i] = 0;
+									}
+									if (mask2.ptr<uchar>(v)[u] > 0)
+									{
+										b.gridCenterHitValue[i] += 1;
+									}
+									else
+									{
+										b.gridCenterHitValue[i] = 0;
+									}
 								}
 							}
-						} 
+						}
 					}
-				}
 
+				}
 			}
 		}
-	}
-	for (int i = 0; i < b.gridCenterHitValue.size(); i++)
-	{
-		if (b.gridCenterHitValue[i]>10)
+		for (int i = 0; i < b.gridCenterHitValue.size(); i++)
 		{
-			a.gridCenterHitValue[i] = 0;
+			if (b.gridCenterHitValue[i] > 10)
+			{
+				a.gridCenterHitValue[i] = 0;
+			}
 		}
+		//a.emptyShellPts(0);
+		std::vector<float> hitValues;
+		Eigen::Matrix3Xf pts = a.getCloud(10, 100, &hitValues);
+		sdf::saveCloud(registerDir / "c.ply", pts, hitValues);
+		//Eigen::Matrix3Xf pts2 = b.getCloud(10, 100, &hitValues);
+		//sdf::saveCloud("../data/a/result/d.ply", pts2, hitValues);
+		//mc::Mesh mesh = mc::marchcube(a.grid, a.gridCenterHitValue, a.x_size, a.y_size, a.z_size, a.unit, 0);
+		//mesh.saveMesh("../data/a/result/dense.obj");
+		return 0;
 	}
-	//a.emptyShellPts(0);
-	std::vector<float> hitValues;
-	Eigen::Matrix3Xf pts = a.getCloud(10, 100, &hitValues);
-	sdf::saveCloud("../data/a/result2/c.ply", pts, hitValues);
-	//Eigen::Matrix3Xf pts2 = b.getCloud(10, 100, &hitValues);
-	//sdf::saveCloud("../data/a/result/d.ply", pts2, hitValues);
-	//mc::Mesh mesh = mc::marchcube(a.grid, a.gridCenterHitValue, a.x_size, a.y_size, a.z_size, a.unit, 0);
-	//mesh.saveMesh("../data/a/result/dense.obj");
-	return 0;
 }

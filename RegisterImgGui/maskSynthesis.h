@@ -3,6 +3,7 @@
 #include <numeric>
 #include <cstdint>
 #include <iostream>
+#include <filesystem>
 #include <vector>
 #include "Eigen/Core"
 #include "log.h"
@@ -102,5 +103,6 @@ namespace sdf
 		return ret;
 	}
 	bool saveCloud(const std::filesystem::path& path, const Eigen::MatrixXf& pts, const std::vector<std::uint8_t>& colors);
+	int maskCurve(const std::filesystem::path& registerDir);
 }
 #endif // _MASK_SYNTHESIS_H_

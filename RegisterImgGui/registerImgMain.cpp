@@ -32,7 +32,6 @@ extern int test_incremental();
 extern int test_pips2();
 extern ImU32 getImguiColor();
 extern int test_writelabel();
-extern int test_sdf();
 extern int test_surf();
 extern int test_mrf();
 extern int test_bfm();
@@ -40,13 +39,13 @@ extern int test_draw();
 extern int test_curve_fit();
 extern int test_iter_d();
 extern int test_pips2_iter();
-extern int test_bsIcp();
-extern int test_optiFile();
+extern int test_bsIcp(); 
+extern int test_onnx_();
 int main(int, char**)
 {
+    test_onnx_();
     //return test_optiFile();
-    //return test_bsIcp();
-    return test_sdf();
+    //return test_bsIcp(); 
     //return test_pips2_iter();
     //return test_iter_d();
     //return test_curve_fit();

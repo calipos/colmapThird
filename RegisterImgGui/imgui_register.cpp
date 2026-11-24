@@ -13,12 +13,15 @@
 #include "registerFrame.h"
 #include "sam2.h"
 #include "imgui_tools.h"
+#include "maskSynthesis.h"
 #include <Eigen/Geometry>
 static bool showImgDirBrowser = false;
 static std::filesystem::path imgDirPath;
 static std::filesystem::path initFilePath;
+static std::filesystem::path pickedResultPath;
 static browser::Browser* imgDirPicker = nullptr;
 static browser::Browser* initFilePicker = nullptr;
+static browser::Browser* pickedResultPathPicker = nullptr;
 
 std::vector<std::string>listPicName(const std::filesystem::path& imgDir_)
 { 
@@ -176,12 +179,54 @@ bool registFrame(bool* show_regist_window)
 				imgDirPicker = new browser::Browser(browser::BrowserPick::PICK_DIR);
 			}
 		}
-		if (ImGui::Button("pick initFile"))
-		{  
-			initFilePath = "";
-			if (initFilePicker == nullptr)
+		{
+			if (ImGui::Button("pick initFile"))
 			{
-				initFilePicker = new browser::Browser(browser::BrowserPick::PICK_FILE);
+				initFilePath = "";
+				if (initFilePicker == nullptr)
+				{
+					initFilePicker = new browser::Browser(browser::BrowserPick::PICK_FILE);
+				}
+			}
+			ImGui::SameLine();
+			ImGui::Text(initFilePath.string().c_str());
+			ImGui::SameLine();
+			if (ImGui::Button("GO!") && std::filesystem::exists(initFilePath))
+			{
+				progress.numerator.store(-1);
+				progress.procRunning.fetch_add(1);
+				progress.proc = new std::thread(
+					[&]() {
+						optimBaseOnInitFile(initFilePath); 
+						endThread(progress);
+					}
+				);
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			}
+		}
+		{
+			if (ImGui::Button("pickDirDoSdf"))
+			{
+				pickedResultPath = "";
+				if (pickedResultPathPicker == nullptr)
+				{
+					pickedResultPathPicker = new browser::Browser(browser::BrowserPick::PICK_DIR);
+				}
+			}
+			ImGui::SameLine();
+			ImGui::Text(pickedResultPath.string().c_str());
+			ImGui::SameLine();
+			if (ImGui::Button("GO! ") && std::filesystem::exists(pickedResultPath))
+			{
+				progress.numerator.store(-1);
+				progress.procRunning.fetch_add(1);
+				progress.proc = new std::thread(
+					[&]() {
+						sdf::maskCurve(pickedResultPath);
+						endThread(progress);
+					}
+				);
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
 			}
 		}
 		{
@@ -263,6 +308,15 @@ bool registFrame(bool* show_regist_window)
 				LOG_OUT << initFilePath;
 				delete initFilePicker;
 				initFilePicker = nullptr;
+			}
+		}
+		if (pickedResultPathPicker != nullptr && pickedResultPath.string().length() == 0)
+		{
+			if (pickedResultPathPicker->pick(pickedResultPath))
+			{
+				LOG_OUT << pickedResultPath;
+				delete pickedResultPathPicker;
+				pickedResultPathPicker = nullptr;
 			}
 		}
 		if (std::filesystem::exists(imgDirPath) && picNames.size() == 0 && imgpicks == nullptr)
@@ -381,3 +435,5 @@ bool registFrame(bool* show_regist_window)
 	ImGui::End();
 	return true;
 }
+
+

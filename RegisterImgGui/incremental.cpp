@@ -1193,10 +1193,8 @@ int test_incremental()
 	distorted_bitmap.Write("D:/repo/colmapThird/data/a/x.png");
 	return 0;
 }
-int test_optiFile()
-{
-	std::filesystem::path filepath = "D:/repo/colmapThird/data/a/result/pts.json";
-	std::filesystem::path parentDir = filepath.parent_path().parent_path();
+int optimBaseOnInitFile(const std::filesystem::path&fileJsonPath)
+{	std::filesystem::path parentDir = fileJsonPath.parent_path().parent_path();
 	std::filesystem::path newResultDir;
 	for (int i = 0; i < 1000; i++)
 	{
@@ -1206,9 +1204,9 @@ int test_optiFile()
 			break;
 		}
 	}
-	std::ifstream file(filepath);
+	std::ifstream file(fileJsonPath);
 	if (!file.is_open()) {
-		LOG_ERR_OUT << "cannot open : " << filepath;
+		LOG_ERR_OUT << "cannot open : " << fileJsonPath;
 		return 1;
 	}
 
@@ -1417,5 +1415,43 @@ int test_optiFile()
 		std::filesystem::create_directories(newResultDir);
 		writeResult(newResultDir, cameraList, imageList, objPts, poses);
 	}
+	return 0;
+}
+int test_onnx_()
+{
+	std::string modelPath = "../models/selfie_multiclass_256x256_onnx.onnx";
+	cv::dnn::Net net = cv::dnn::readNetFromONNX(modelPath);
+
+ 
+	// 2. 读取并预处理图像
+	cv::Mat img = cv::imread("../data/a/00051.jpg");
+	if (img.empty()) {
+		std::cerr << "Error: Could not load image!" << std::endl;
+		return -1;
+	}
+	  
+	cv::dnn::Image2BlobParams params;
+	params.scalefactor = 1.0 / 255.0;       // 根据模型调整
+	params.size = cv::Size(256, 256);        // 根据模型输入尺寸调整
+	params.mean = cv::Scalar(0, 0, 0);       // 根据模型调整
+	params.ddepth = CV_32F;
+	params.datalayout = cv::dnn::DNN_LAYOUT_NHWC; // 关键：指定 NHWC
+	params.swapRB = true;                   // 根据模型训练时的通道顺序决定
+
+	cv::Mat blob;
+	cv::dnn::blobFromImageWithParams(img, blob, params);
+
+// 3. 设置输入并执行前向传播
+	net.setInput(blob);
+	cv::Mat prob = net.forward(); // 输出形状通常为 [1, 1000]
+
+	std::cout << "Blob dims: " << prob.dims << std::endl;
+	std::cout << "Blob shape: [";
+	for (int i = 0; i < prob.dims; ++i) {
+		std::cout << prob.size[i];
+		if (i < prob.dims - 1) std::cout << ", ";
+	}
+	std::cout << "]" << std::endl;
+
 	return 0;
 }

@@ -150,6 +150,6 @@ def recheck_skin(folder_path):
 
 
 if __name__ == "__main__":
-    folder = "D:/repo/colmapThird/data/a/result"
-    extrcat_skin(folder)
-    # recheck_skin(folder)
+    folder = "D:/repo/colmapThird/data/a/result2"
+    # extrcat_skin(folder)
+    recheck_skin(folder)
