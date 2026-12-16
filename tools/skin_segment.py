@@ -7,6 +7,9 @@ import mediapipe as mp
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 import numpy as np
+import numpy as np, onnxruntime as ort
+import onnx
+from PIL import Image
 BaseOptions = mp.tasks.BaseOptions
 ImageSegmenter = mp.tasks.vision.ImageSegmenter
 ImageSegmenterOptions = mp.tasks.vision.ImageSegmenterOptions
@@ -146,10 +149,38 @@ def recheck_skin(folder_path):
                             f.write(mask.tobytes()) 
 
  
+def test_onnx():
+    print()
+    model = onnx.load("models/selfie_multiclass_256x256_onnx2.onnx")
+    produced = set()
+    for node in model.graph.node:
+        for out in node.output:
+            if out:  # 忽略空字符串
+                produced.add(out)
+
+    for name in sorted(produced):
+        print(name)
+    target_tensor = "Relu__118:0" 
+    tensor_info = onnx.helper.make_tensor_value_info(
+        target_tensor, onnx.TensorProto.FLOAT, None
+    )
+    model.graph.output.append(tensor_info)
+ 
+    onnx.save(model, "model_with_tap.onnx")
 
 
+
+    sess = ort.InferenceSession("model_with_tap.onnx", providers=["CPUExecutionProvider"])
+    img = Image.open("data/a/00051.jpg").convert("RGB")
+    x = (np.asarray(img.resize((256, 256), Image.BILINEAR), np.float32) / 255.0)[None]
+    logits = sess.run(None, {"input_29": x})[0][0]
+    e = np.exp(logits - logits.max(-1, keepdims=True))
+    probs = e / e.sum(-1, keepdims=True)            # 256 x 256 x 6
+    hair = Image.fromarray((probs[..., 3] * 255).astype(np.uint8)).resize(img.size, Image.BILINEAR)
+    hair.save("hair.png")
 
 if __name__ == "__main__":
+    test_onnx()
     folder = "D:/repo/colmapThird/data/a/result2"
     # extrcat_skin(folder)
     recheck_skin(folder)

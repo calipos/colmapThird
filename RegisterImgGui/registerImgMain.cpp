@@ -43,7 +43,7 @@ extern int test_bsIcp();
 extern int test_onnx_();
 int main(int, char**)
 {
-    test_onnx_();
+    //test_onnx_();
     //return test_optiFile();
     //return test_bsIcp(); 
     //return test_pips2_iter();
