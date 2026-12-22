@@ -442,3 +442,97 @@ bool writeResult(const std::filesystem::path &resultDir, const std::vector<Camer
     saveTargetAndCameras(resultDir / "scene.ply", scene);
     return true;
 }
+bool writeColmapResult(const std::filesystem::path &resultDir, const std::vector<Camera> &cameraList, const std::vector<Image> &imageList,
+                       const std::unordered_map<point3D_t, Eigen::Vector3d> &objPts, const std::unordered_map<image_t, struct Rigid3d> &poses)
+{
+    if (std::filesystem::exists(resultDir)) { removeDirRecursive(resultDir); }
+    std::filesystem::create_directories(resultDir);
+    std::filesystem::create_directories(resultDir / "images");
+    std::filesystem::create_directories(resultDir / "sparse");
+    UndistortCameraOptions undistortion_options;
+    std::unordered_map<camera_t, Camera> undistortedCameraMap;
+    {
+        std::fstream fimages(resultDir / "sparse" / "images.txt", std::ios::out);
+        fimages << "# Image list with two lines of data per image:" << std::endl;
+        fimages << "# IMAGE_ID, QW, QX, QY, QZ, TX, TY, TZ, CAMERA_ID, NAME" << std::endl;
+        fimages << "# POINTS2D[] as (X, Y, POINT3D_ID)" << cameraList.size() << std::endl;
+        fimages << "# Number of images: ~, mean observations per image: ~" << cameraList.size() << std::endl;
+        for (const auto &[imgId, Rt] : poses)
+        {
+            const Image &image1 = imageList[imgId];
+            camera_t cameraId = image1.CameraId();
+            std::filesystem::path originalPath(image1.Name());
+            auto subDirName = originalPath.parent_path().filename().string();
+            auto fileName = originalPath.filename().stem().string();
+            auto newImgPath = resultDir / "images" / (fileName + ".jpg");
+            if (undistortedCameraMap.count(cameraId) == 0)
+            {
+                const Camera &camera1 = cameraList[cameraId];
+                undistortedCameraMap[cameraId] = UndistortCamera(undistortion_options, camera1);
+            }
+            const Camera &distorted_camera = cameraList[cameraId];
+            const Camera &undistorted_camera = undistortedCameraMap[cameraId];
+            Bitmap distorted_bitmap;
+            distorted_bitmap.Read(image1.PicPath());
+            Bitmap undistorted_bitmap; //
+            // WarpImageBetweenCameras(distorted_camera,
+            //	undistorted_camera,
+            //	distorted_bitmap,
+            //	&undistorted_bitmap);
+            Eigen::MatrixXi source_to_target_x_map;
+            Eigen::MatrixXi source_to_target_y_map;
+            WarpImageBetweenCameras(distorted_camera, undistorted_camera, distorted_bitmap, &undistorted_bitmap, source_to_target_x_map,
+                                    source_to_target_y_map);
+            distorted_bitmap.CloneMetadata(&undistorted_bitmap);
+            undistorted_bitmap.Write(newImgPath.string());
+            Eigen::Quaternionf q(Rt.rotation.w(), Rt.rotation.x(), Rt.rotation.y(), Rt.rotation.z());
+            Eigen::Matrix3d R = q.matrix().cast<double>();
+            Eigen::Vector3d t(Rt.translation.x(), Rt.translation.y(), Rt.translation.z());
+            Eigen::Matrix3d cameraRinWorld = R.transpose();
+            Eigen::Vector3d cameraTinWorld = -cameraRinWorld * t;
+            Eigen::Quaternionf cameraQinWorld = q.conjugate();
+            Eigen::Matrix3d undistortedCameraIntr = undistorted_camera.CalibrationMatrix();
+            fimages << imgId << " " << q.w() << " " << q.x() << " " << q.y() << " " << q.z() << " "
+                    << t.x() << " " << t.y() << " " << t.z() << " " << cameraId << " " << fileName << ".jpg"
+                    << std::endl;
+            for (const auto &[ptId, pt] : objPts)
+            {
+                Eigen::Vector3d worldPt = R * pt + t;
+                Eigen::Vector3d cameraPt = undistortedCameraIntr * worldPt;
+                int x = cameraPt.x() / cameraPt.z();
+                int y = cameraPt.y() / cameraPt.z();
+                int x2 = -1;
+                int y2 = -1;
+                if (cameraPt.z() > 0 && x >= 0 && x < undistorted_camera.width && y >= 0 && y < undistorted_camera.height)
+                {
+                    x2 = source_to_target_x_map(y, x);
+                    y2 = source_to_target_y_map(y, x);
+                }
+                fimages << x2 << " " << y2 << " " << ptId << " ";
+            }
+            fimages << std::endl;
+        }
+    }
+    {
+        std::fstream fcamera(resultDir / "sparse" / "cameras.txt", std::ios::out);
+        fcamera << "# Camera list with one line of data per camera:" << std::endl;
+        fcamera << "#   CAMERA_ID, MODEL, WIDTH, HEIGHT, PARAMS[]" << std::endl;
+        fcamera << "# Number of cameras: " << cameraList.size() << std::endl;
+        for (int i = 0; i < cameraList.size(); i++)
+        {
+            fcamera << cameraList[i].camera_id << " SIMPLE_PINHOLE " << cameraList[i].width << " " << cameraList[i].height << " ";
+            fcamera << cameraList[i].params[0] << " " << cameraList[i].params[1] << " " << cameraList[i].params[2] << std::endl;
+        }
+    }
+    {
+        std::fstream fpts(resultDir / "sparse" / "points3D.txt", std::ios::out);
+        fpts << "# 3D point list with one line of data per point:" << std::endl;
+        fpts << "#   POINT3D_ID, X, Y, Z, R, G, B, ERROR, TRACK[] as (IMAGE_ID, POINT2D_IDX)" << std::endl;
+        fpts << "# Number of points: ~, mean track length: ~" << std::endl;
+        for (const auto &[ptId, pt] : objPts)
+        {
+            fpts << ptId << " " << pt.x() << " " << pt.y() << " " << pt.z() << " 0 0 0 0.1 0 0" << std::endl;
+        }
+    }
+    return true;
+}

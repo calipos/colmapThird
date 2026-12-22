@@ -1294,7 +1294,8 @@ int optimBaseOnInitFile(const std::filesystem::path &fileJsonPath)
             poses[imageId] = imageList[i].CamFromWorld();
         }
         std::filesystem::create_directories(newResultDir);
-        writeResult(newResultDir, cameraList, imageList, objPts, poses);
+        writeColmapResult(newResultDir, cameraList, imageList, objPts, poses);
+        //writeResult(newResultDir, cameraList, imageList, objPts, poses);
     }
     return 0;
 }
