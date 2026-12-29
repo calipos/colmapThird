@@ -41,8 +41,10 @@ extern int test_iter_d();
 extern int test_pips2_iter();
 extern int test_bsIcp(); 
 extern int test_onnx_();
-int main(int, char**)
+extern int test_recon();
+int main(int, char **)
 {
+    return test_recon();
     //test_onnx_();
     //return test_optiFile();
     //return test_bsIcp(); 

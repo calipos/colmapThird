@@ -1,3 +1,4 @@
+import struct
 import trimesh
 import os
 import torch
@@ -809,6 +810,33 @@ class ParametricFaceModel:
         self.face_buf = model["tri"].astype(np.int64) - 1
         # vertex indices for 68 landmarks. starts from 0. [68,1]
         self.keypoints = np.squeeze(model["keypoints"]).astype(np.int64) - 1
+        if False:
+            mean_shape_buffer = self.serialize_array(self.mean_shape,'<')
+            id_base_buffer = self.serialize_array(self.id_base,'<')           
+            exp_base_buffer = self.serialize_array(self.exp_base,'<')       
+            mean_tex_buffer = self.serialize_array(self.mean_tex,'<')
+            tex_base_buffer = self.serialize_array(self.tex_base,'<')
+            point_buf_buffer = self.serialize_array(self.point_buf,'<')
+            face_buf_buffer = self.serialize_array(self.face_buf,'<')
+            keypoints_buffer = self.serialize_array(self.keypoints, "<")
+
+            with open(os.path.join(bfm_folder, 'selfdef.bin'), 'wb') as f:
+                f.write(struct.pack("<I", len(mean_shape_buffer)))
+                f.write(mean_shape_buffer)
+                f.write(struct.pack("<I", len(id_base_buffer)))
+                f.write(id_base_buffer)
+                f.write(struct.pack("<I", len(exp_base_buffer)))
+                f.write(exp_base_buffer)
+                f.write(struct.pack("<I", len(mean_tex_buffer)))
+                f.write(mean_tex_buffer)
+                f.write(struct.pack("<I", len(tex_base_buffer)))
+                f.write(tex_base_buffer)
+                f.write(struct.pack("<I", len(point_buf_buffer)))
+                f.write(point_buf_buffer)
+                f.write(struct.pack("<I", len(face_buf_buffer)))
+                f.write(face_buf_buffer)
+                f.write(struct.pack("<I", len(keypoints_buffer)))
+                f.write(keypoints_buffer)
 
         if is_train:
             # vertex indices for small face region to compute photometric error. starts from 0.
@@ -1087,6 +1115,44 @@ class ParametricFaceModel:
         )
 
         return face_vertex, face_texture, face_color, landmark
+
+    def serialize_array(self, arr: np.ndarray, endian: str = "<") -> bytes:
+        """
+        将 numpy array 序列化为二进制
+        格式: [magic(4B)][endian(1B)][ndim(1B)][shape(ndim*4B)][dtype_code(1B)][data]
+        """
+        # 保证数组是 C 连续
+        arr = np.ascontiguousarray(arr)
+
+        # dtype 映射表
+        dtype_map = {
+            np.dtype("float32"): 0,
+            np.dtype("float64"): 1,
+            np.dtype("int32"): 2,
+            np.dtype("int64"): 3,
+            np.dtype("uint8"): 4,
+            np.dtype("bool"): 5,
+        }
+        base_dtype = np.dtype(arr.dtype.name)  # 去掉字节序信息
+        if base_dtype not in dtype_map:
+            raise ValueError(f"不支持的 dtype: {arr.dtype}")
+
+        # 按指定字节序转换数据
+        arr_le = arr.astype(arr.dtype.newbyteorder(endian))
+        raw_data = arr_le.tobytes()
+
+        ndim = arr.ndim
+        shape = arr.shape
+
+        header = struct.pack(
+            f""+endian+"4sB B "+str(ndim)+"I B",
+            b"NARR",
+            0 if endian == "<" else 1,  # 0=小端, 1=大端
+            ndim,
+            *shape,
+            dtype_map[base_dtype],
+        )
+        return header + raw_data
 
 
 class FaceReconModel:

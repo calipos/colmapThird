@@ -186,6 +186,9 @@
     <ClCompile Include="BSplineIcp.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="face3dRecon.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="log.h">
