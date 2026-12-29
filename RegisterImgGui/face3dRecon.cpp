@@ -388,9 +388,9 @@ namespace recon
     const std::vector<std::uint32_t> Bfm2009::face_buf_shape = {70789, 3};
     const std::vector<std::uint32_t> Bfm2009::keypoints_shape = {68, 1};
     const std::vector<float> Bfm2009::init_lit = {0.8, 0, 0, 0, 0, 0, 0, 0, 0};
-    std::vector<cv::Point3d> getStandardLandmarks()
+    std::vector<cv::Point3f> getStandardLandmarks()
     {
-        return std::vector<cv::Point3d>{
+        return std::vector<cv::Point3f>{
             {-0.31148657, 0.29036078,  0.13377953},
             {0.30979887,  0.28972036,  0.13179526},
             {0.0032535,   -0.04617932, 0.55244243},
@@ -398,7 +398,7 @@ namespace recon
             {0.2484662,   -0.38128236, 0.22235769}
         };
     }
-    int readLandmark(const std::filesystem::path &path, std::vector<cv::Point2d> &landmarks)
+    int readLandmark(const std::filesystem::path &path, std::vector<cv::Point2f> &landmarks)
     {
         landmarks.clear();
         if (!std::filesystem::exists(path))
@@ -416,14 +416,14 @@ namespace recon
             // Ìø¹ý¿ÕÐÐ
             if (line.find_first_not_of(" \t\r\n") == std::string::npos) { continue; }
             std::istringstream iss(line);
-            double x, y;
+            float x, y;
             if (!(iss >> x >> y)) { continue; }
             landmarks.emplace_back(x, y);
         }
         fin.close();
         return 0;
     }
-    int resizeCropImg(const cv::Mat &ori, cv::Mat &out, std::vector<cv::Point2d> &landmarks, const Eigen::Vector2d &t, double s, cv::Mat &mask,
+    int resizeCropImg(const cv::Mat &ori, cv::Mat &out, std::vector<cv::Point2f> &landmarks, const Eigen::Vector2f &t, double s, cv::Mat &mask,
                       const cv::Size &target_size = cv::Size(224, 224))
     {
         int w0 = ori.cols;
@@ -448,17 +448,17 @@ namespace recon
         }
         return 0;
     }
-    int figureRt(const std::vector<cv::Point2d> &imgLandmarks, double &s, Eigen::Vector2d &t)
+    int figureRt(const std::vector<cv::Point2f> &imgLandmarks, float &s, Eigen::Vector2f &t)
     {
-        const std::vector<cv::Point3d> &standardPts = getStandardLandmarks();
+        const std::vector<cv::Point3f> &standardPts = getStandardLandmarks();
         if (imgLandmarks.size() < 3 || imgLandmarks.size() != standardPts.size())
         {
             LOG_ERR_OUT << "imgLandmarks.size() < 3 || imgLandmarks.size() != standardPts.size()";
             return -1;
         }
         int pointCnt = imgLandmarks.size();
-        Eigen::MatrixXd A = Eigen::MatrixXd::Zero(2 * pointCnt, 8);
-        Eigen::VectorXd b(2 * pointCnt);
+        Eigen::MatrixXf A = Eigen::MatrixXf::Zero(2 * pointCnt, 8);
+        Eigen::VectorXf b(2 * pointCnt);
         for (size_t i = 0; i < pointCnt; i++)
         {
             A(2 * i, 0) = standardPts[i].x;
@@ -472,26 +472,41 @@ namespace recon
             b[2 * i] = imgLandmarks[i].x;
             b[2 * i + 1] = imgLandmarks[i].y;
         }
-        Eigen::VectorXd k = A.bdcSvd(Eigen::ComputeThinU | Eigen::ComputeThinV).solve(b);
-        Eigen::Vector3d R1(k[0], k[1], k[2]);
-        Eigen::Vector3d R2(k[4], k[5], k[6]);
+        Eigen::VectorXf k = A.bdcSvd(Eigen::ComputeThinU | Eigen::ComputeThinV).solve(b);
+        Eigen::Vector3f R1(k[0], k[1], k[2]);
+        Eigen::Vector3f R2(k[4], k[5], k[6]);
         s = (R1.norm() + R2.norm()) * 0.5;
-        t = Eigen::Vector2d(k[3], k[7]);
+        t = Eigen::Vector2f(k[3], k[7]);
         return 0;
     }
-    int alignImage(const cv::Mat &ori, cv::Mat &out, cv::Mat &mask, const std::vector<cv::Point2d> &landmarks)
+    int alignImage(cv::Mat &ori, cv::Mat &out, cv::Mat &mask, std::vector<cv::Point2f> &landmarks)
     {
+        {
+            cv::Rect bbox = cv::boundingRect(landmarks);
+            int leftExt = bbox.x < 2 * bbox.width ? 2 * bbox.width - bbox.x + 1 : 0;
+            int upExt = bbox.y < 2 * bbox.height ? 2 * bbox.height - bbox.y + 1 : 0;
+            int rightExt = bbox.x + 2 * bbox.width < ori.cols ? 0 : bbox.x + 2 * bbox.width - ori.cols + 1;
+            int belowExt = bbox.y + 2 * bbox.height < ori.rows ? 0 : bbox.y + 2 * bbox.height - ori.rows + 1;
+            for (auto &d : landmarks)
+            {
+                d.x += leftExt;
+                d.y += upExt;
+            }
+            cv::Mat oriExt;
+            cv::copyMakeBorder(ori, oriExt, upExt, belowExt, leftExt, rightExt, cv::BORDER_CONSTANT, cv::Scalar(255, 255, 255));
+            ori = oriExt;
+        }
         int w0 = ori.cols;
         int h0 = ori.rows;
         // imgLandmarks need inverse y-coord
-        std::vector<cv::Point2d> landmarks_y_inverse(landmarks.size());
+        std::vector<cv::Point2f> landmarks_y_inverse(landmarks.size());
         for (size_t i = 0; i < landmarks.size(); i++)
         {
             landmarks_y_inverse[i] = landmarks[i];
             landmarks_y_inverse[i].y = h0 - 1 - landmarks_y_inverse[i].y;
         }
-        double s = 0;
-        Eigen::Vector2d t;
+        float s = 0;
+        Eigen::Vector2f t;
         int figureRet = figureRt(landmarks_y_inverse, s, t);
         if (figureRet != 0) { return figureRet; }
         double rescale_factor = 102;
@@ -518,10 +533,10 @@ int test_recon()
     {
         std::cout << i << ": " << layerNames[i] << std::endl;
     }
-    std::vector<cv::Point2d> landmark;
-    int loadLandmarkRet = recon::readLandmark("D:/repo/Deep3DFaceRecon_pytorch/examples/detections/chenyuqi.txt", landmark);
+    std::vector<cv::Point2f> landmark;
+    int loadLandmarkRet = recon::readLandmark("D:/repo/colmapThird/data/a/result3/images/00000.jpg.txt", landmark);
     if (loadLandmarkRet != 0 || landmark.size() != 5) { LOG_ERR_OUT << "loadLandmarkRet != 0 || landmark.size() != 5 : " << landmark.size(); }
-    cv::Mat img = cv::imread("D:/repo/Deep3DFaceRecon_pytorch/examples/chenyuqi.jpg");
+    cv::Mat img = cv::imread("D:/repo/colmapThird/data/a/result3/images/00000.jpg");
     cv::Mat alignedImg;
     cv::Mat mask;
     recon::alignImage(img, alignedImg, mask, landmark);
